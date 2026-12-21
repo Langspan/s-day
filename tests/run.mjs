@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { Run, events, obstacles } from "../scripts/core/run.ts";
+import { Run, events, obstacles, openness } from "../scripts/core/run.ts";
 for (let seed = 1; seed <= 5; seed++) {
   let r = new Run(),
     n = seed,
@@ -19,7 +19,7 @@ for (let seed = 1; seed <= 5; seed++) {
       deaths++;
       assert.equal(r.d, r.checkpoint);
     }
-    assert(Number.isFinite(r.y + r.x + r.d) && Math.abs(r.x) <= 8);
+    assert(Number.isFinite(r.y + r.x + r.d) && Math.abs(r.x) <= 14);
   }
   assert(r.finished);
   assert.equal(seen.size, new Set(events.map((e) => e.kind)).size);
@@ -91,3 +91,42 @@ for (const [i, e] of events.entries()) {
   }
 }
 console.log("Impact delays, checkpoints and bank escapes passed");
+{
+  assert(openness(0) === 1 && openness(300) === 0);
+  const wide = new Run(),
+    tight = new Run();
+  tight.d = 300;
+  assert(wide.width >= 14 && tight.width < 6);
+  for (const [kind, least, most] of [
+    ["eagle", 1.8, 2],
+    ["bear", 0.8, 1],
+    ["pike", 0.7, 0.9],
+    ["wire", 0.4, 0.6],
+  ]) {
+    const r = new Run(),
+      e = events.find((v) => v.kind === kind);
+    r.d = e.d - 5;
+    r.index = events.indexOf(e);
+    for (let i = 0; i < 200 && !r.dead; i++) r.step(1 / 60, 0, 0);
+    assert.equal(r.cause, kind);
+    let held = 0;
+    while (r.dead) {
+      r.step(1 / 60, 0, 0);
+      held += 1 / 60;
+    }
+    assert(held > least && held < most, kind + " held " + held);
+    assert.equal(r.d, r.checkpoint);
+  }
+  const start = new Run();
+  start.emerge = 1.15;
+  start.y = -1.22;
+  let below = 0,
+    top = 0;
+  for (let i = 0; i < 200; i++) {
+    start.step(1 / 60, 0, 0);
+    if (start.submerged) below++;
+    top = Math.max(top, start.y);
+  }
+  assert(below > 50 && below < 80 && top > 3);
+  console.log("Estuary, grab lengths and opening breach passed");
+}

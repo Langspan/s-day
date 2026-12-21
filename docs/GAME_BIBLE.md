@@ -28,8 +28,8 @@ you'll reach the gravel.
 1. Read the current and the school, then steer into an open lane.
 2. A threat telegraphs (whistle, shadow, silhouette, dark shape below).
 3. React with a fresh press when a prompt appears: bank, dive or breach.
-4. Succeed with a close near-miss, or die in a frame-filling hit for about half
-   a second, then hard-cut back to the last safe approach and keep swimming.
+4. Succeed with a close near-miss, or be taken in first person (see Failure and
+   recovery), then hard-cut back to the last safe approach and keep swimming.
 
 There is no score, no lives and no menu between tries. Momentum never breaks.
 
@@ -39,7 +39,7 @@ The run is about 1,000 m and takes two to three minutes for a clean swim.
 
 | Beat | Distance | What happens | Mood |
 |---|---|---|---|
-| 1. River mouth barrage | 0–250 m | Wide channel. Mortar whistles, geysers of whitewater and mud, salmon flung into the air, boulder tank traps, the first eagle dives | Deafening |
+| 1. River mouth barrage | 0–250 m | Breach out of dark water into a vast estuary, about 70 m to each shore, with the run filling it to the horizon. It narrows from 130 m. Mortar whistles, geysers of whitewater and mud, salmon flung into the air, boulder tank traps, the first eagle dives | Deafening |
 | 2. Rocky bear rapids | 250–580 m | Channel narrows. Grizzlies wade the rapids and crouch on ledges and slam paws into the channel, eagles strafe, driftwood snags must be breached | Deafening |
 | 3. Submerged god-ray gauntlet | 580–790 m | The school drops below the surface. Muffled hum, light shafts, silence. A pike lunges out of the murk at the lens | Haunting, then a jumpscare |
 | 4. Waterfall climax | 790–1,000 m | A last mortar, then three tiers. Mist, shells bursting against the rock face, a grizzly waiting at the crest. Breach prompts up each tier | Peak chaos |
@@ -47,6 +47,19 @@ The run is about 1,000 m and takes two to three minutes for a clean swim.
 
 Pacing rule: every loud stretch is followed by a short quiet one. The quiet makes
 the next lunge land as a jumpscare.
+
+Scale rule: the battle is far bigger than the player. Shells, eagles and thousands
+of salmon carry on at every distance whether or not they concern you, and the water
+just ahead stays open so your own small journey reads clearly.
+
+Suspense rule, for every predator and shell:
+
+1. **Someone else first.** The threat takes or scatters other salmon in plain view.
+2. **Hush.** The river and score duck, the view tightens and the school parts to
+   leave an empty lane in front of you.
+3. **Lock on.** It turns, centers on you and holds your eye.
+4. **Fill the lens.** It closes fast as the prompt runs out.
+5. **Consequence.** You feel it happen from inside the salmon.
 
 The golden cottonwood marks the spawning grounds throughout the surface swim. Its
 apparent size follows real distance, including after checkpoint jumps, so it is the
@@ -101,10 +114,11 @@ mortar drop, the pike lunge and each waterfall leap.
   swimmer if the current is misread. Steering avoids them; no prompt.
 - **Driftwood snags (wire):** a tangle across the whole channel. Breach over it.
 - **Bald eagles (dive-bombers):** a scream overhead and a dark shadow racing across
-  the water, then a plunge straight at the camera. Prompt: dive.
+  the water, then a level approach dead center, wings to the screen edges and talons
+  down. Prompt: dive. If it catches you, it carries you up over the whole river.
 - **Grizzly bears (dug-in gunners):** towering dark silhouettes in the misty rapids
-  and on ledges. They rear up and slam a paw into the channel (bank prompt) or snap
-  their jaws over the camera when a pass is mistimed.
+  and on ledges. They swat other salmon, wade in to meet you and lunge face first at
+  the lens (bank prompt).
 - **Pike (underwater ambush):** a huge shadowy shape lunges from the murky depths
   toward the lens during the quiet submerged stretch. Prompt: bank.
 - **Waterfall (the final assault):** roaring tiers, shells bursting against the rock,
@@ -114,8 +128,9 @@ mortar drop, the pike lunge and each waterfall leap.
 
 Each of these should become a test or an F1 readout.
 
-- **First moment:** within 3 s of the first click the player is in the barrage with
-  shells whistling and fish flying. No tutorial text.
+- **First moment:** about a second of dark, muffled water, then a high breach that
+  reveals the estuary. Within 3 s of the first click shells are falling and fish
+  are flying. No tutorial text.
 - **Camera (FirstPersonSalmonController):** 100% first person at the salmon's eye
   level, skimming just under or breaking across the surface. Never a chase camera.
   A rhythmic side-to-side tail-thrash sway while swimming, a heavy pitch tilt when
@@ -124,17 +139,20 @@ Each of these should become a test or an F1 readout.
 - **Steering:** releasing a half-second turn coasts about 0.45 m. That middle
   response kept control without a sharp snap (1.25 m felt floaty, 0.06 m felt
   twitchy).
+- **Steering room:** 14 m either side in the estuary, 5.6 m in the narrows.
 - **The school (SchoolSystem):** 150 instanced salmon, boids-lite, around and ahead
   of the camera. In ordinary swimming views at least 80 read as distinct fish (four
-  or more rendered pixels each). A predator filling the lens or the falls may hide
-  them briefly.
+  or more rendered pixels each). A predator filling the lens, a swell or the falls may
+  hide them briefly. A host of 2,600 distant salmon (1,300 on touch screens) fills
+  the river beyond them.
 - **Rocks:** keep 2.12 m of lateral clearance or stop 2.5 m short. A pin allows
   380 ms to break free before the impact cut.
 - **Performance:** 60 simulation steps per second and a target of 60 rendered
   frames per second on desktop and mobile.
 - **Failure and recovery (CheckpointManager):** claws, jaws or whitewater fill the
-  whole frame for 0.4–0.6 s, then a hard jump cut to the last safe approach. No
-  game over, retry button, fade or death counter.
+  whole frame, then a hard jump cut to the last safe approach. No
+  game over, retry button, fade or death counter. An eagle carries you for 1.9 s, a bear
+  holds you for 0.95 s, a pike for 0.8 s, and everything else cuts at 0.5 s.
 
 ## Audio (AudioEngine)
 

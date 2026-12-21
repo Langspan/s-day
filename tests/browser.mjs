@@ -124,6 +124,44 @@ try {
     });
     assert(hunt.highest > 3 && hunt.taken > 60 && hunt.carried <= 3);
     assert.equal(hunt.population, 146);
+    const seized = await p.evaluate(() => {
+      const { world: w, r, step, draw } = window.probe();
+      const saved = { d: r.d, index: r.index, x: r.x };
+      const i = w.attacks.findIndex((o) => o.kind === "eagle");
+      Object.assign(r, {
+        d: w.attacks[i].d - 12,
+        index: i,
+        emerge: 0,
+        jump: 0,
+      });
+      let near = Infinity,
+        parted = 0;
+      for (let n = 0; n < 600 && !r.dead; n++) {
+        step(1 / 60);
+        draw();
+        if (r.q) {
+          near = Math.min(
+            near,
+            w.attacks[i].g.position.distanceTo(w.cam.position),
+          );
+          parted = Math.max(parted, w.school.scare.force);
+        }
+      }
+      const cause = r.cause;
+      let high = 0;
+      while (r.dead) {
+        step(1 / 60);
+        draw();
+        high = Math.max(high, w.cam.position.y);
+      }
+      Object.assign(r, saved, { y: 0.33, cause: "" });
+      w.flock.reset();
+      w.school.reset();
+      return { near, parted, cause, high, crowd: w.host.children[0].count };
+    });
+    assert.equal(seized.cause, "eagle");
+    assert(seized.near < 2.2 && seized.parted > 0.8, JSON.stringify(seized));
+    assert(seized.high > 12 && seized.crowd >= 1300, JSON.stringify(seized));
     const adapted = await p.evaluate(() => {
       const w = window.probe().world,
         run = (ms, n) => {
@@ -323,11 +361,13 @@ try {
           return {
             side: o.bank,
             x: o.g.position.x,
+            view: o.aim,
             ledge: world.ledge.position.x,
           };
         });
-        assert.equal(bank.x, bank.side * 7.65);
-        assert.equal(bank.ledge, bank.x);
+        assert.equal(bank.ledge, bank.side * 7.65);
+        assert(Math.abs(bank.x - bank.view) < 2.6);
+        assert(q.kind === "crest" || (bank.x - bank.view) * bank.side > 0);
         if (q.kind === "bear") assert.equal(q.key, bank.side < 0 ? "d" : "a");
       }
       if (q.kind === "pike") {
@@ -413,7 +453,10 @@ try {
       else await p.keyboard.press("Enter");
       const replay = await advance(2);
       assert(replay.d < 1 && replay.school === 150 && replay.drawn === 150);
-      assert((await phase()).eggs === 0 && (await groundView()).distance > 999);
+      assert.equal((await phase()).eggs, 0);
+      assert(replay.y < 0, "every run opens below the surface");
+      const breach = await advance(100);
+      assert(breach.y > 1 && (await groundView()).distance > 980);
     }
     assert.deepEqual(errors, []);
     console.log(mobile ? "touch" : "desktop", [...seen]);

@@ -1,4 +1,5 @@
 import { clamp, obstacles } from "./run";
+import { openness } from "./valley";
 export const initialSchool = 150;
 export function remainingSchool(distance: number) {
   return Math.max(
@@ -31,8 +32,12 @@ export function swim(
   const i = b.id,
     phase = i * 2.39996,
     rate = 0.55 + (i % 11) * 0.092;
-  const width = 8 - 2.4 * Math.min(1, Math.max(0, (d + b.z - 217) / 33));
-  const spread = Math.min(width - 0.6, b.z * Math.min(1.23, aspect) * 0.51);
+  const open = openness(d + b.z),
+    width = 5.6 + 16 * open;
+  const spread = Math.min(
+    width - 0.6,
+    b.z * Math.min(1.23, aspect) * (0.51 + 0.27 * open),
+  );
   const lane = Math.sin(i * 49) * spread;
   const sweep = Math.sin(t * rate + phase);
   let goal =
@@ -41,7 +46,7 @@ export function swim(
     dt *
     (Math.sin(t * 0.53 + phase) * (i % 5 === 0 ? 2.23 : 0.86) +
       0.25 * Math.cos(i * 4 + t * 1.21));
-  b.z = clamp(b.z - 11, 9.15) + 11;
+  b.z = clamp(b.z - 11 - 5 * open, 9.15 + 3 * open) + 11 + 5 * open;
   const ahead = d + b.z;
   for (const o of obstacles) {
     const gap = o.d - ahead;

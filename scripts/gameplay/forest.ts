@@ -1,4 +1,5 @@
 import * as T from "three";
+import { valleyShader } from "../core/valley";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 function needles() {
   const canvas = document.createElement("canvas");
@@ -74,25 +75,34 @@ function conifer() {
   return mergeGeometries(parts);
 }
 export const wrap = 72;
+export const vista = { value: 1 };
+export const ashore = "sign(instanceMatrix[3].x)*widening(offset+away)";
 export function scrolling(
   material: T.Material,
   scroll: { value: number },
   key: string,
+  length = wrap,
+  stay = "0.",
+  sink = "0.",
 ) {
   const before = material.onBeforeCompile;
   material.customProgramCacheKey = () => key;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     shader.uniforms.offset = scroll;
-    const shift = `instanceMatrix[3].z+offset-floor((instanceMatrix[3].z+offset+${wrap - 8}.)/${wrap}.)*${wrap}.-instanceMatrix[3].z`;
+    shader.uniforms.vista = vista;
+    const shift = `instanceMatrix[3].z+offset-floor((instanceMatrix[3].z+offset+${length - 8}.)/${length}.)*${length}.-instanceMatrix[3].z`;
     shader.vertexShader =
-      "uniform float offset;varying float away;\n" +
+      "uniform float offset,vista;varying float away;\n" +
+      valleyShader +
       shader.vertexShader
         .replace(
           "#include <project_vertex>",
           `vec4 mvPosition=instanceMatrix*vec4(transformed,1.);
 mvPosition.z+=${shift};
 away=-(instanceMatrix[3].z+${shift});
+vec2 settle=vec2(${stay},rise(away,vista)+${sink});
+mvPosition.xy+=settle;
 mvPosition=modelViewMatrix*mvPosition;
 gl_Position=projectionMatrix*mvPosition;`,
         )
@@ -100,6 +110,7 @@ gl_Position=projectionMatrix*mvPosition;`,
           "#include <worldpos_vertex>",
           `vec4 worldPosition=instanceMatrix*vec4(transformed,1.);
 worldPosition.z+=${shift};
+worldPosition.xy+=settle;
 worldPosition=modelMatrix*worldPosition;`,
         );
   };
@@ -114,22 +125,22 @@ export function forest(scroll: { value: number }) {
   material.onBeforeCompile = (shader) => {
     // WHY: distant trees dissolve so they never pop when the bank wraps.
     shader.fragmentShader =
-      "varying float away;\n" +
+      "varying float away;uniform float vista;\n" +
       shader.fragmentShader
         .replace(
           "#include <fog_fragment>",
-          "gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.05,.078,.105),smoothstep(12.,64.,away)*.88);",
+          "gl_FragColor.rgb=mix(gl_FragColor.rgb,mix(vec3(.05,.078,.105),vec3(.085,.125,.155),vista*smoothstep(40.,190.,away)),smoothstep(12.,mix(64.,120.,vista),away)*.9);",
         )
         .replace(
           "#include <alphatest_fragment>",
           `float grain=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))));
 diffuseColor.a*=1.+.42*max(0.,log2(max(length(dFdx(vMapUv)),length(dFdy(vMapUv)))*256.));
-if(grain<smoothstep(38.,62.,away))discard;
+if(grain<smoothstep(mix(85.,150.,vista),mix(135.,205.,vista),away))discard;
 #include <alphatest_fragment>`,
         );
   };
-  scrolling(material, scroll, "forest");
-  const trees = new T.InstancedMesh(conifer(), material, 150),
+  scrolling(material, scroll, "forest", wrap * 3, ashore);
+  const trees = new T.InstancedMesh(conifer(), material, 450),
     o = new T.Object3D(),
     tint = new T.Color();
   for (let i = 0; i < trees.count; i++) {
@@ -139,7 +150,7 @@ if(grain<smoothstep(38.,62.,away))discard;
     o.position.set(
       side * (16.4 + back * 15),
       -0.4 + back * 2.4,
-      -((i * wrap) / trees.count + Math.sin(i * 5) * 1.4),
+      -((i * wrap * 3) / trees.count + Math.sin(i * 5) * 1.4),
     );
     o.rotation.set(Math.sin(i * 3) * 0.045, i * 2.1, Math.sin(i * 8) * 0.05);
     o.scale.set(tall * 0.92, tall, tall * 0.92);

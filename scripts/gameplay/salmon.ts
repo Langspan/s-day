@@ -1,7 +1,7 @@
 import * as T from "three";
 
 type Point = [number, number, number];
-export function fish() {
+export function fish(ring = 20) {
   const vertices: number[] = [],
     colors: number[] = [],
     indices: number[] = [];
@@ -45,7 +45,6 @@ export function fish() {
     [1470, 169, 274],
     [1530, 158, 287],
   ];
-  const ring = 20;
   for (const [i, [z, w, mid, h]] of profile.entries()) {
     for (let j = 0; j < ring; j++) {
       const angle = (j * 2 * Math.PI) / ring,
@@ -135,11 +134,14 @@ export function fish() {
       0x706b4c,
       0x91866c,
     );
-    for (const [x, r, c] of [
-      [0.071, 0.021, 0xe1b879],
-      [0.072, 0.014, 0x070b0a],
-      [0.073, 0.004, 0xfafafa],
-    ]) {
+    // WHY: distant salmon use a coarse ring and need no eyes.
+    for (const [x, r, c] of ring < 12
+      ? []
+      : [
+          [0.071, 0.021, 0xe1b879],
+          [0.072, 0.014, 0x070b0a],
+          [0.073, 0.004, 0xfafafa],
+        ]) {
       for (let k = 0; k < 12; k++) uv.push(212 / 1774, 1 - 215 / 887);
       const center = point(x * s, 0.04, -0.532, new T.Color(c));
       for (let i = 0; i <= 10; i++) {

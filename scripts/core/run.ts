@@ -1,4 +1,16 @@
+// WHY: the river mouth is vast, then closes on the bear rapids.
+export const narrows = [130, 258];
+export function openness(d: number) {
+  const t = Math.min(
+    1,
+    Math.max(0, (d - narrows[0]) / (narrows[1] - narrows[0])),
+  );
+  return 1 - t * t * (3 - 2 * t);
+}
 export const finishDistance = 1000;
+// WHY: a grab is felt from inside it, so predators hold longer than shells.
+export const hold = (cause: string) =>
+  ({ eagle: 1.9, bear: 0.95, crest: 0.95, pike: 0.8 })[cause] ?? 0.5;
 export const tune = {
   speed: 7.2,
   response: 12,
@@ -48,11 +60,19 @@ export const events = [
             : "a",
   };
 });
-export const obstacles = Array.from({ length: 37 }, (_, i) => ({
+const lanes = Array.from({ length: 37 }, (_, i) => ({
   d: 25 + i * 22,
   x: [-3, 3, 0, -5, 4, 2, -2][i % 7],
   kind: ["mine", "rock", "log", "rock"][i % 4],
-})).filter((o) => events.every((e) => Math.abs(e.d - o.d) > 16));
+}));
+const flanks = Array.from({ length: 14 }, (_, i) => ({
+  d: 22 + i * 13,
+  x: (i % 2 ? 1 : -1) * (9.4 + ((i * 1.7) % 3.4)),
+  kind: ["rock", "log", "rock", "mine", "rock"][i % 5],
+}));
+export const obstacles = [...lanes, ...flanks].filter((o) =>
+  events.every((e) => Math.abs(e.d - o.d) > 16),
+);
 export class QTESystem {
   elapsed = 0;
   duration = tune.reactionTime;
@@ -83,6 +103,7 @@ class FirstPersonSalmonController extends CheckpointManager {
   jump = 0;
   pin = 0;
   surge = 0;
+  emerge = 0;
   shake = 0;
   phase = 0;
   get submerged() {
@@ -92,7 +113,7 @@ class FirstPersonSalmonController extends CheckpointManager {
     return this.d > 601 && this.d < 764;
   }
   get width() {
-    return this.d < 250 ? 8 : 5.6;
+    return 5.6 + 8.4 * openness(this.d);
   }
 }
 export class Run extends FirstPersonSalmonController {
@@ -106,7 +127,8 @@ export class Run extends FirstPersonSalmonController {
   }
   fail(kind: string) {
     this.q = undefined;
-    this.dead = 0.5;
+    this.dead = hold(kind);
+    if (kind === "eagle") this.y = Math.max(this.y, 0.35);
     this.cause = kind;
     this.shake = 1;
   }
@@ -134,6 +156,7 @@ export class Run extends FirstPersonSalmonController {
     this.success = "";
     if (this.dead) {
       this.dead = Math.max(0, this.dead - dt);
+      this.clock += dt;
       if (!this.dead) {
         this.d = this.checkpoint;
         this.v =
@@ -185,7 +208,6 @@ export class Run extends FirstPersonSalmonController {
     this.clock += dt;
     this.phase += dt * (this.submerged ? 3 : 8 + u * 2);
     this.shake = Math.max(0, this.shake - dt * 1.9);
-    this.jump = Math.max(0, this.jump - dt);
     this.dive = Math.max(0, this.dive - dt);
     this.surge = Math.max(0, this.surge - dt);
     this.v += (6 * h - this.v) * (1 - Math.exp(-tune.response * dt));
@@ -195,18 +217,28 @@ export class Run extends FirstPersonSalmonController {
       this.width,
     );
     this.kick *= Math.exp(-dt * 4);
+    const open = openness(this.d);
+    if (this.emerge) {
+      this.emerge = Math.max(0, this.emerge - dt);
+      if (!this.emerge) this.jump = 1.32;
+    }
+    this.jump = Math.max(0, this.jump - dt * (this.d < 20 ? 0.62 : 1));
     const target = this.deep
       ? -1.65 + 0.45 * u
-      : this.dive || u < -0.35
-        ? -1.22
-        : 0.32 + 0.18 * u + 0.075 * Math.sin(this.phase * 2);
+      : this.dive || this.emerge || u < -0.35
+        ? -1.22 + Math.max(0, 0.4 - this.emerge) * Math.sign(this.emerge)
+        : 0.32 +
+          0.18 * u +
+          0.075 * Math.sin(this.phase * 2) +
+          open * (0.72 + 0.2 * Math.sin(this.d * 0.17));
     this.y += (target - this.y) * (1 - Math.exp(-dt * 8));
     if (Math.abs(this.y) < 0.15 && !this.finished)
       this.y = target < 0 ? -0.19 : 0.19;
     if (this.jump)
       this.y =
         0.35 +
-        Math.sin((Math.PI * this.jump) / 1.32) * (this.d > 850 ? 6 : 2.5);
+        Math.sin((Math.PI * this.jump) / 1.32) *
+          (this.d > 850 ? 6 : this.d < 20 ? 3.6 : 2.5);
     let blocked = false;
     for (const o of obstacles) {
       const gap = o.d - this.d,

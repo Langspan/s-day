@@ -1,10 +1,12 @@
 import * as T from "three";
 import { sunlight } from "./textures";
 import { waveMap } from "./waves";
-const height = `
+import { valleyShader } from "../core/valley";
+// WHY: users of this must declare vista and include the valley shader first.
+export const height = `
 float surface(vec2 p) {
   float z=p.y-time*2.;
-  return (sin(z*2.+sin(p.x*2.))*.064+sin(z*4.+p.x*2.)*.034+sin(z*8.-p.x*4.)*.012)*(1.+rapids*.7-calm*.88);
+  return (sin(z*2.+sin(p.x*2.))*.064+sin(z*4.+p.x*2.)*.034+sin(z*8.-p.x*4.)*.012)*(1.+rapids*.7-calm*.88)+rise(-p.y,vista);
 }`;
 export function bedLight(
   floor: T.Mesh<T.PlaneGeometry, T.MeshStandardMaterial>,
@@ -47,7 +49,7 @@ export function bedLight(
       );
   };
 }
-export const wakeSlots = 6;
+export const wakeSlots = 8;
 export function river(sky: T.Texture) {
   const data = new Uint8Array(256 * 256);
   crypto.getRandomValues(data);
@@ -72,20 +74,33 @@ export function river(sky: T.Texture) {
     },
     burst: { value: new T.Vector4(0, 0, 9, 0) },
     time: { value: 0 },
+    vista: { value: 0 },
     calm: { value: 0 },
     rapids: { value: 0 },
   };
+  const sheet = new T.PlaneGeometry(54, 100, 168, 300).rotateX(-Math.PI / 2),
+    grid = sheet.attributes.position;
+  // WHY: cells stay fine near the swimmer and stretch towards the far shores.
+  for (let i = 0; i < grid.count; i++) {
+    const x = grid.getX(i),
+      far = Math.max(0, -grid.getZ(i) - 10) / 40;
+    grid.setX(
+      i,
+      x + Math.sign(x) * Math.max(0, (Math.abs(x) - 9) / 18) ** 3 * 90,
+    );
+    grid.setZ(i, grid.getZ(i) - far ** 3 * 190);
+  }
   const mesh = new T.Mesh(
-    new T.PlaneGeometry(54, 100, 144, 300).rotateX(-Math.PI / 2),
+    sheet,
     new T.ShaderMaterial({
       uniforms,
       side: T.DoubleSide,
       transparent: true,
       vertexShader: `
-uniform float time,calm,rapids;
+uniform float time,calm,rapids,vista;
 uniform vec4 burst;
 varying vec3 p;
-${height}
+${valleyShader}${height}
 void main(){
 p=(modelMatrix*vec4(position,1.)).xyz;
 p.y+=surface(p.xz);
@@ -98,16 +113,17 @@ uniform sampler2D sky,waves,bank;
 uniform vec3 sun,murk,mist,rocks[${wakeSlots}];
 uniform vec4 burst;
 uniform float bankSize,bankDepth,travel,murkiness;
-uniform float time,calm,rapids;
+uniform float time,calm,rapids,vista;
 varying vec3 p;
-${height}
+${valleyShader}${height}
 vec3 panorama(vec3 r,float blur){
-float climb=r.y/max(.05,length(r.xz));
+float climb=r.y/max(.05,length(r.xz))*mix(1.,1.45,vista);
 vec2 st=vec2(.5+.377*atan(r.x,-r.z),.2229+.62*max(climb,.0));
 vec3 c=texture2D(sky,vec2(st.x,min(st.y,.995)),blur).rgb;
 return mix(c,vec3(.094,.127,.159),smoothstep(.91,1.09,st.y));
 }
 void main(){
+float swell=p.y-rise(-p.z,vista);
 vec3 eye=p-cameraPosition;
 float dist=length(eye);
 vec3 v=eye/dist;
@@ -135,7 +151,7 @@ churn=max(churn,max(skirt,tail*(exp(-arm*arm*9.)+.5*(1.-smoothstep(0.,size,abs(d
 churn=max(churn,burst.w*exp(-burst.z*.8)*(1.-smoothstep(.4,1.,length(p.xz-burst.xy)/(1.6+burst.z*5.))));
 float lace=broad.a*.3+chop.a*.42+fine.a*.36;
 float patches=texture2D(waves,q*vec2(.045,.019)+swirl*.09).b;
-float crest=smoothstep(.03,.17,p.y+(chop.b-.4)*.16);
+float crest=smoothstep(.03,.17,swell+(chop.b-.4)*.16);
 float cover=smoothstep(.36,.62,patches)*(.26+.5*rapids)+crest*(.2+.42*rapids)+churn*.92;
 cover*=1.-calm;
 float foam=smoothstep(1.02-cover*.86,1.3-cover*.72,lace+.42*fine.b+.24);
@@ -155,8 +171,8 @@ float facing=max(0.,-dot(v,normal));
 float f=.025+.975*pow(1.-facing,4.6);
 f=min(f,.86);
 float back=pow(max(0.,dot(normalize(v.xz),normalize(sun.xz))),3.);
-vec3 body=vec3(.012,.047,.05)+vec3(.02,.075,.062)*smoothstep(-.05,.22,p.y+chop.b*.12);
-body+=vec3(.05,.12,.085)*back*smoothstep(.02,.2,p.y+(chop.b-.4)*.2);
+vec3 body=vec3(.012,.047,.05)+vec3(.02,.075,.062)*smoothstep(-.05,.22,swell+chop.b*.12);
+body+=vec3(.05,.12,.085)*back*smoothstep(.02,.2,swell+(chop.b-.4)*.2);
 c=mix(body,mirror*1.06,f);
 vec3 h=normalize(sun-v);
 float spark=pow(max(0.,dot(normal,h)),420.);
@@ -167,7 +183,7 @@ c=mix(c,vec3(.68,.78,.82)*lit,foam*(.93-.2*smoothstep(12.,40.,dist)));
 alpha=mix(1.,mix(.8,1.,f),1.-smoothstep(3.,9.,dist));
 alpha=max(alpha,foam);
 alpha=min(alpha,1.-.35*calm);
-c=mix(c,mist,smoothstep(14.,62.,dist)*.9*(1.-.6*calm));
+c=mix(c,mist,smoothstep(mix(14.,30.,vista),mix(62.,250.,vista),dist)*.9*(1.-.6*calm));
 }else{
 vec3 inward=vec3(normal.x*1.25,-1.,normal.z*1.25);
 inward=normalize(inward);
@@ -202,10 +218,10 @@ export function wakes(water: ReturnType<typeof river>, fish: T.InstancedMesh) {
       side: T.DoubleSide,
       uniforms: water.uniforms,
       vertexShader: `
-  uniform float time,rapids,calm;
+  uniform float time,rapids,calm,vista;
   varying vec2 local;
   varying float strength;
-  ${height}
+  ${valleyShader}${height}
   void main(){
     vec3 origin=instanceMatrix[3].xyz;
     vec2 axis=normalize(instanceMatrix[2].xz+vec2(.0001));

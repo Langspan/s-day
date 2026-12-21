@@ -2,6 +2,7 @@ import * as T from "three";
 import { fish, rock } from "./models";
 import { Run, clamp } from "../core/run";
 import { nestSite } from "./grounds";
+import { rise } from "../core/valley";
 import { swimmer, initialSchool, remainingSchool, swim } from "../core/shoal";
 import { fishMap } from "./textures";
 const obj = new T.Object3D();
@@ -44,6 +45,7 @@ export class SchoolSystem {
   }));
   ids = new T.InstancedBufferAttribute(new Float32Array(initialSchool), 1);
   aspect = 1;
+  scare = { x: 0, force: 0 };
   cursor = 0;
   launched = 0;
   constructor(s: T.Scene) {
@@ -128,6 +130,22 @@ export class SchoolSystem {
       b.vy = 6 + 13 * (1 - dist / 5.6) + rand();
       b.vx = (Math.sign(b.x - x) || 1) * (1.6 + rand() * 3.3);
       this.launched++;
+    }
+  }
+  // WHY: neighbours clear a lane, so a strike is aimed at nobody else.
+  private flinch(x: number) {
+    const off = x - this.scare.x;
+    return (
+      Math.tanh(off * 3) * this.scare.force * Math.max(0, 3.4 - Math.abs(off))
+    );
+  }
+  leap(z: number) {
+    for (const b of this.bodies) {
+      if (b.air || b.held || Math.abs(b.z - z) > 0.9 || Math.random() > 0.2)
+        continue;
+      b.air = 1.5;
+      b.vy = 6.4 + Math.random() * 3;
+      b.vx = Math.random() - 0.5;
     }
   }
   update(r: Run, dt: number, speed: number) {
@@ -220,7 +238,11 @@ export class SchoolSystem {
         tilt = b.tilt;
         yaw = b.yaw;
       }
-      obj.position.set(b.x, b.y, -b.z);
+      obj.position.set(
+        b.x + (b.air || b.held ? 0 : this.flinch(b.x)),
+        b.y + (b.held ? 0 : rise(b.z, r.d)),
+        -b.z,
+      );
       obj.rotation.set(tilt, yaw, roll, "YXZ");
       obj.scale.setScalar(
         end && i < 10

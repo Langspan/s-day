@@ -1,4 +1,4 @@
-import { Run, tune, clamp } from "../core/run";
+import { Run, tune, clamp, hold } from "../core/run";
 import { HazardDirector } from "../gameplay/world";
 import { AudioEngine } from "../gameplay/audio";
 const el = (s: string) => document.querySelector<HTMLElement>(s)!;
@@ -39,10 +39,13 @@ function start() {
   audio.master.gain.value = muted ? 0 : 0.66;
   begin.hidden = true;
   r = new Run();
+  r.emerge = 1.15;
+  r.y = -1.22;
   world.school.reset();
   world.flock.reset();
   world.lens.clear();
-  world.timer = 0.42;
+  world.lens.splash(0.9);
+  world.timer = 1.3;
   world.blast.visible = false;
   world.blast.age = 3;
   world.target = 2.6;
@@ -166,14 +169,12 @@ function step(dt: number) {
       audio.hit(r.cause);
       world.lens.splash(0.7);
       world.lens.impact(1);
-      world.school.burst(r.x, 2, 1.2);
-      world.blast.fire(r.x, 2, 1.1);
+      if (r.cause !== "eagle") {
+        world.school.burst(r.x, 2, 1.2);
+        world.blast.fire(r.x, 2, 1.1);
+      }
     }
-    if (dead && r.dead) {
-      world.school.update(r, dt, 1);
-      world.blast.step(dt, 0);
-      r.phase += dt * 19;
-    }
+    if (dead && r.dead && r.cause !== "eagle") r.phase += dt * 19;
     if (dead && !r.dead) {
       audio.rewind(r.submerged);
       for (const attack of world.attacks)
@@ -201,7 +202,12 @@ function draw() {
   world.draw(r, !audio);
   const death = el("article");
   death.style.opacity = r.dead
-    ? String(Math.min(0.76, (0.51 - r.dead) * 7))
+    ? String(
+        Math.min(
+          0.76,
+          Math.max(0, (hold(r.cause) > 0.5 ? 0.3 : 0.51) - r.dead) * 7,
+        ),
+      )
     : "0";
   death.style.backgroundColor = ["pike", "bear", "crest", "eagle"].includes(
     r.cause,

@@ -5,14 +5,16 @@ import { SchoolSystem } from "./school";
 import { part, boulder, predator, obstacle } from "./models";
 import { AudioEngine } from "./audio";
 import { SpawningGrounds } from "./grounds";
-import { finishDistance } from "../core/run";
-import { poseBear } from "./predators";
+import { finishDistance, hold } from "../core/run";
+import { beat, poseBear } from "./predators";
 import { stone, gravelBed, sunlight } from "./textures";
 import { Blast } from "./blast";
 import { Falls } from "./falls";
 import { Flock } from "./flock";
 import { Lens } from "./lens";
-import { forest, scrolling, wrap } from "./forest";
+import { forest, scrolling, wrap, vista, ashore } from "./forest";
+import { Host } from "./host";
+import { channel, openness, rise, shore } from "../core/valley";
 export class HazardDirector {
   scene = new T.Scene();
   cam = new T.PerspectiveCamera(68, 1, 0.035, finishDistance + 100);
@@ -30,6 +32,18 @@ export class HazardDirector {
   scroll = { value: 0 };
   lens = new Lens(this.water.uniforms.waves.value);
   trees = forest(this.scroll);
+  host = new Host(this.water.uniforms);
+  barrage = Array.from(
+    { length: 5 },
+    () => new Blast(this.water.uniforms.noiseMap.value),
+  );
+  creep = Array.from(
+    { length: 3 },
+    () => new Blast(this.water.uniforms.noiseMap.value),
+  );
+  dread = 0;
+  private gaze = 0;
+  private salvo = 0.2;
   flock = new Flock();
   sun = new T.DirectionalLight(0xffe3bd, 3.1);
   sharpness = 1;
@@ -42,9 +56,22 @@ export class HazardDirector {
   );
   haze = { value: new T.Color() };
   dry = { value: 1 };
-  stoneFace = new T.MeshStandardMaterial({ roughness: 0.62 });
-  terrain = new T.InstancedMesh(boulder(2), this.stoneFace, 1500);
-  banks = new T.InstancedMesh(boulder(7), this.stoneFace, 230);
+  terrain = new T.InstancedMesh(boulder(2), this.basalt("bed"), 1500);
+  banks = new T.InstancedMesh(
+    boulder(5),
+    this.basalt("banks", wrap * 3, ashore),
+    690,
+  );
+  skerries = new T.InstancedMesh(
+    boulder(5),
+    this.basalt(
+      "skerries",
+      wrap * 3,
+      `instanceMatrix[3].x*widening(offset+away)/${channel}`,
+      "-7.*(1.-openness(offset+away))",
+    ),
+    54,
+  );
   objects = obstacles.map((o) => ({ ...o, g: obstacle(o.kind) }));
   attacks = events.map((e) => ({
     ...e,
@@ -55,6 +82,8 @@ export class HazardDirector {
     hit: false,
     aim: 0,
     progress: 0,
+    past: 0,
+    beats: 0,
   }));
   shadow = new T.Mesh(
     new T.CircleGeometry(1, 24),
@@ -110,7 +139,11 @@ export class HazardDirector {
       this.back,
       this.terrain,
       this.banks,
+      this.skerries,
       this.trees,
+      this.host,
+      ...this.barrage,
+      ...this.creep,
       this.flock,
       this.fall,
       this.shadow,
@@ -154,7 +187,51 @@ export class HazardDirector {
       slab.castShadow = slab.receiveShadow = true;
     }
     s.add(this.ledge);
-    this.stoneFace.onBeforeCompile = (shader) => {
+    for (const m of [this.terrain, this.banks, this.skerries])
+      m.frustumCulled = false;
+    for (const m of [this.terrain, this.banks, this.skerries, this.floor])
+      m.receiveShadow = true;
+    this.shadow.rotation.x = this.ring.rotation.x = -Math.PI / 2;
+    this.shadow.scale.set(2.3, 0.68, 1);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = T.PCFSoftShadowMap;
+    const { sun } = this;
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1536, 1536);
+    sun.shadow.normalBias = 0.035;
+    sun.shadow.bias = -0.0006;
+    Object.assign(sun.shadow.camera, {
+      left: -13,
+      right: 13,
+      top: 13,
+      bottom: -13,
+      near: 1,
+      far: 60,
+    });
+    s.add(sun, sun.target, new T.HemisphereLight(0xcfe2f2, 0x46565a, 1.75));
+    for (const o of [...this.objects, ...this.attacks]) s.add(o.g);
+    this.scatter(this.terrain, false);
+    this.scatter(this.banks, true);
+    this.strew();
+    document.body.prepend(this.renderer.domElement);
+    onresize = () => {
+      this.cam.aspect = innerWidth / innerHeight;
+      this.renderer.setPixelRatio(
+        Math.min(
+          devicePixelRatio,
+          1.45,
+          Math.sqrt(2100000 / innerWidth / innerHeight),
+        ) * this.sharpness,
+      );
+      this.renderer.setSize(innerWidth, innerHeight);
+      const size = this.renderer.getDrawingBufferSize(new T.Vector2());
+      this.lens.resize(size.x, size.y);
+    };
+    window.dispatchEvent(new Event("resize"));
+  }
+  private basalt(key: string, length = wrap, stay?: string, sink?: string) {
+    const material = new T.MeshStandardMaterial({ roughness: 0.62 });
+    material.onBeforeCompile = (shader) => {
       shader.uniforms.rockFace = { value: stone };
       shader.uniforms.haze = this.haze;
       shader.uniforms.dry = this.dry;
@@ -185,46 +262,8 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.052,.072,.025)*(.5+dapple*1.4),moss*
 diffuseColor.rgb*=1.-.52*damp;`,
           );
     };
-    scrolling(this.stoneFace, this.scroll, "banks");
-    this.terrain.frustumCulled = this.banks.frustumCulled = false;
-    for (const m of [this.terrain, this.banks, this.floor])
-      m.receiveShadow = true;
-    this.shadow.rotation.x = this.ring.rotation.x = -Math.PI / 2;
-    this.shadow.scale.set(2.3, 0.68, 1);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = T.PCFSoftShadowMap;
-    const { sun } = this;
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1536, 1536);
-    sun.shadow.normalBias = 0.035;
-    sun.shadow.bias = -0.0006;
-    Object.assign(sun.shadow.camera, {
-      left: -13,
-      right: 13,
-      top: 13,
-      bottom: -13,
-      near: 1,
-      far: 60,
-    });
-    s.add(sun, sun.target, new T.HemisphereLight(0xcfe2f2, 0x46565a, 1.75));
-    for (const o of [...this.objects, ...this.attacks]) s.add(o.g);
-    this.scatter(this.terrain, false);
-    this.scatter(this.banks, true);
-    document.body.prepend(this.renderer.domElement);
-    onresize = () => {
-      this.cam.aspect = innerWidth / innerHeight;
-      this.renderer.setPixelRatio(
-        Math.min(
-          devicePixelRatio,
-          1.45,
-          Math.sqrt(2100000 / innerWidth / innerHeight),
-        ) * this.sharpness,
-      );
-      this.renderer.setSize(innerWidth, innerHeight);
-      const size = this.renderer.getDrawingBufferSize(new T.Vector2());
-      this.lens.resize(size.x, size.y);
-    };
-    window.dispatchEvent(new Event("resize"));
+    scrolling(material, this.scroll, key, length, stay, sink);
+    return material;
   }
   private scatter(mesh: T.InstancedMesh, bank: boolean) {
     const a = this.obj,
@@ -237,7 +276,7 @@ diffuseColor.rgb*=1.-.52*damp;`,
           ? (i % 2 ? 1 : -1) * (12.3 + rand() ** 1.3 * 7 + k * 0.6)
           : rand() * 24 - 12,
         bank ? -1.7 + rand() * 0.6 : -3.58,
-        -rand() * wrap,
+        -rand() * wrap * (bank ? 3 : 1),
       );
       a.scale.set(k * 1.25, k * (bank ? 0.7 + rand() * 0.5 : 0.62), k * 1.12);
       a.rotation.set(i, i * 4, i * 0.37);
@@ -249,9 +288,84 @@ diffuseColor.rgb*=1.-.52*damp;`,
       );
     }
   }
+  private strew() {
+    const a = this.obj,
+      tone = new T.Color();
+    for (let i = 0; i < this.skerries.count; i++) {
+      const k = 1.1 + ((i * 0.618) % 1) ** 2 * 3.2;
+      a.position.set(
+        (i % 2 ? 1 : -1) * channel * (0.32 + 0.62 * ((i * 0.7549) % 1)),
+        -0.55 * k,
+        (-i * wrap * 3) / this.skerries.count,
+      );
+      a.scale.set(k * 1.5, k, k * 1.2);
+      a.rotation.set(i, i * 4, i * 0.37);
+      a.updateMatrix();
+      this.skerries.setMatrixAt(i, a.matrix);
+      this.skerries.setColorAt(i, tone.setHSL(0.1, 0.1, 0.2));
+    }
+  }
+  private bombard(r: Run, dt: number, speed: number, a?: AudioEngine) {
+    const open = openness(r.d);
+    for (const b of this.barrage) b.step(dt, speed);
+    this.salvo -= dt;
+    if (this.salvo > 0 || open < 0.35 || r.submerged || this.dread > 0.02)
+      return;
+    const spare = this.barrage.find((b) => b.age > 1.64);
+    if (!spare) return;
+    const z = 38 + Math.random() * 115,
+      x = (Math.random() * 2 - 1) * (shore(r.d + z) - 8);
+    spare.fire(x, z, 1.3 + z / 75);
+    spare.position.y = rise(z, r.d);
+    a?.distant(T.MathUtils.clamp(x / z, -1, 1), z);
+    this.salvo = 0.28 + Math.random() ** 2 * 1.5;
+  }
+  // WHY: every threat is seen taking someone else before it turns to you.
+  private foreshadow(r: Run, dt: number, speed: number, a?: AudioEngine) {
+    for (const b of this.creep) b.step(dt, speed);
+    const e = r.finished ? undefined : r.next,
+      z = e ? e.d - r.d : 99;
+    this.dread = e
+      ? T.MathUtils.smoothstep(18 - z, 2, 12) * (r.dead ? 0 : 1)
+      : 0;
+    if (a) a.dread = this.dread;
+    const o = this.attacks.find((o) => o.d === e?.d),
+      aimed = ["eagle", "bear", "pike", "mortar"].includes(e?.kind ?? "");
+    this.school.scare.x = o?.bank ? r.x + o.bank * 0.8 : r.x;
+    this.school.scare.force +=
+      ((aimed ? this.dread : 0) - this.school.scare.force) *
+      (1 - Math.exp(-dt * 5));
+    if (!o || r.dead) return;
+    if (z > 34) o.beats = 0;
+    const cues = o.kind === "mortar" ? [31, 24, 17.5] : [27, 19.5];
+    if (o.beats < cues.length && z < cues[o.beats]) {
+      const n = o.beats++;
+      if (z < cues[n] - 3) return;
+      if (o.kind === "mortar") {
+        const x = r.x + [4.6, -3.4, 2.7][n],
+          range = [25, 18, 11.5][n];
+        this.creep[n].fire(x, range, 1.25 - n * 0.1);
+        this.creep[n].position.y = rise(range, r.d);
+        this.school.burst(x, range, 0.74);
+        this.flash.position.set(x, 1, -range);
+        this.flash.intensity = 90;
+        r.shake = Math.max(r.shake, 0.12 + n * 0.08);
+        this.lens.impact(0.14 + n * 0.12);
+        a?.blast((x - r.x) * 0.1);
+      } else if (o.kind === "bear" && z > 12) {
+        this.school.burst(o.bank * 4.6, z, 0.72);
+        a?.distant(o.bank * 0.6, 70);
+      }
+    }
+    if (["wire", "falls", "crest"].includes(o.kind) && z > 4)
+      if (Math.floor(z * 1.5) !== Math.floor((z + dt * speed) * 1.5))
+        this.school.leap(z - 1.4);
+  }
   advance(r: Run, dt: number, speed: number, a?: AudioEngine) {
     this.blast.step(dt, speed);
     this.lens.step(dt, r);
+    this.bombard(r, dt, speed, a);
+    this.foreshadow(r, dt, speed, a);
     this.flash.intensity *= Math.exp(-dt * 9);
     if (!r.finished && !r.deep) {
       this.timer -= dt;
@@ -313,6 +427,7 @@ diffuseColor.rgb*=1.-.52*damp;`,
         this.lens.splash(0.8);
         r.shake = 0.34;
       }
+      o.past = z < 5 && !r.q && !r.dead ? o.past + dt : 0;
       if (z < 0 && !o.hit && z > -1) {
         o.hit = true;
         if (!r.deep) {
@@ -342,13 +457,21 @@ diffuseColor.rgb*=1.-.52*damp;`,
   }
   draw(r: Run, start: boolean) {
     const t = r.clock,
+      w = this.water,
       cam = this.cam,
       under = r.submerged,
       end = !!r.finished,
       rapids = r.d > 250 && !r.deep && !end;
     const sway = Math.sin(r.phase) * tune.sway * (under ? 0.24 : 1);
     const noise = () => r.shake * (Math.random() - 0.5);
-    cam.position.set(r.x + sway * 3 + noise() * 0.1, r.y + noise() * 0.08, 0);
+    const open = openness(r.d);
+    const seized = r.dead ? 1 - r.dead / hold(r.cause) : 0,
+      hoist = r.cause === "eagle" ? seized : 0;
+    cam.position.set(
+      r.x + sway * 3 + noise() * 0.1,
+      r.y + noise() * 0.08 + (start ? 1.1 : 0),
+      0,
+    );
     const bankThreat = this.attacks.find(
       (o) => o.bank && o.d - r.d > 0 && o.d - r.d < 14,
     );
@@ -358,10 +481,18 @@ diffuseColor.rgb*=1.-.52*damp;`,
         (1 - T.MathUtils.smoothstep(bankGap, 5, 14))
       : 0;
     const glance = bankThreat
-      ? Math.atan2(bankThreat.bank * 6.4 - r.x, bankGap) *
+      ? Math.atan2(bankThreat.g.position.x - r.x, Math.max(2.4, bankGap)) *
         focus *
         (cam.aspect < 1 ? 0.94 : 0.76)
       : 0;
+    const threat = r.next?.kind ?? "",
+      look = r.q
+        ? ({ crest: 0.72, falls: 0.56, bear: 0.2, eagle: 0.13, mortar: 0.2 }[
+            threat
+          ] ?? 0)
+        : ({ mortar: 0.24, eagle: 0.1, depth: 0.12, crest: 0.42 }[threat] ??
+            0) * this.dread;
+    this.gaze += (look - this.gaze) * 0.16;
     cam.rotation.order = "YXZ";
     cam.rotation.set(
       (end
@@ -374,11 +505,7 @@ diffuseColor.rgb*=1.-.52*damp;`,
         Math.cos(r.phase * 2) * 0.009 +
         noise() * 0.12 +
         (r.jump ? -0.32 * Math.cos(r.jump * 2.38) : 0) +
-        (r.q?.kind === "crest" || r.q?.kind === "falls"
-          ? 0.56
-          : r.q?.kind === "bear" || r.q?.kind === "eagle"
-            ? 0.23
-            : 0),
+        this.gaze,
       sway - glance - r.v * 0.019 + noise() * 0.09,
       -sway +
         (under && !end ? 0.028 * Math.sin(t * 2.16) : 0) -
@@ -386,21 +513,36 @@ diffuseColor.rgb*=1.-.52*damp;`,
         r.kick * 0.026 +
         noise() * 0.12,
     );
-    cam.fov = (cam.aspect < 1 ? 83 : 64) + (r.surge ? 7 : 0);
+    cam.fov =
+      (cam.aspect < 1 ? 83 : 64 + 6 * open) +
+      (r.surge ? 7 : 0) -
+      8 * this.dread;
     cam.updateProjectionMatrix();
     this.fog.color.set(
       end && under ? 0x4b7c74 : under ? 0x0d3a45 : end ? 0xfbd99b : 0x72828b,
     );
-    this.fog.density = end && under ? 0.135 : under ? 0.1 : end ? 0.028 : 0.045;
+    this.fog.density =
+      end && under ? 0.135 : under ? 0.1 : end ? 0.028 : 0.045 - 0.034 * open;
     this.back.visible = !under;
     this.grounds.update(r);
+    // WHY: the tree is the progress cue, so lens zoom must not resize it.
+    const steady =
+      Math.tan((cam.fov * Math.PI) / 360) /
+      Math.tan(((cam.aspect < 1 ? 83 : 64) * Math.PI) / 360);
+    this.grounds.island.scale.multiplyScalar(steady);
+    this.grounds.island.position.y *= steady;
+    this.host.update(r);
+    vista.value = w.uniforms.vista.value = under || end ? 0 : open;
+    const horizon = under || end ? 0 : rise(140, r.d) / 140;
+    this.grounds.island.position.y += horizon * (this.grounds.remaining + 23);
     this.scene.background = this.fog.color;
     this.back.position.set(r.x, 38, 0);
-    this.back.scale.y = cam.aspect < 1 ? 1.3 : 1;
+    this.back.scale.y =
+      (cam.aspect < 1 ? 1.3 : 1) * (under || end ? 1 : 1 - 0.31 * open);
     this.back.position.y *= this.back.scale.y;
+    this.back.position.y += 85 * horizon;
     this.back.scale.x = 1;
     this.back.material.color.set(end ? 0xffdb99 : 0xd5e5fc);
-    const w = this.water;
     this.trails.visible = !under && !end;
     this.trails.count = this.school.shoal.count;
     w.uniforms.bank.value = this.grounds.island.material.map!;
@@ -418,6 +560,8 @@ diffuseColor.rgb*=1.-.52*damp;`,
     this.terrain.visible = !end;
     this.banks.scale.set(rapids ? 0.86 : end ? 1.75 : 1, end ? 0.55 : 1, 1);
     this.trees.visible = !end;
+    this.skerries.visible = !end && !under && open > 0.02;
+    if (under) for (const b of this.barrage) b.visible = false;
     this.flock.visible = !under && !end;
     this.sun.target.position.set(r.x * 0.6, -1, -10.5);
     this.sun.position
@@ -437,8 +581,8 @@ diffuseColor.rgb*=1.-.52*damp;`,
     let slot = 0;
     for (const v of w.uniforms.rocks.value) v.z = 0;
     for (const o of this.objects) {
-      o.g.position.set(o.x, 0, r.d - o.d);
-      o.g.visible = Math.abs(r.d - o.d) < 42;
+      o.g.position.set(o.x, under ? 0 : rise(o.d - r.d, r.d), r.d - o.d);
+      o.g.visible = o.d - r.d > -42 && o.d - r.d < 42 + 80 * open;
       if (o.d - r.d > -2 && o.d - r.d < 40 && slot < wakeSlots)
         w.uniforms.rocks.value[slot++].set(
           o.x,
@@ -448,6 +592,7 @@ diffuseColor.rgb*=1.-.52*damp;`,
     }
     this.ring.visible = this.shadow.visible = false;
     let wall = Infinity;
+    const eye = Math.max(r.y, 0.33);
     this.ledge.visible = false;
     for (const o of this.attacks) {
       const z = o.d - r.d,
@@ -457,7 +602,7 @@ diffuseColor.rgb*=1.-.52*damp;`,
       if (k === "mortar" && (o.hit || (r.dead && r.cause === "mortar")))
         g.visible = false;
       if (!g.visible) continue;
-      const f = r.dead && r.cause === k ? 1 : o.progress;
+      const f = r.dead && r.cause === k && z < 6 ? 1 : o.progress;
       if (o.bank) g.position.x = o.bank * 7.65;
       else g.position.x = o.aim;
       g.position.z = -z + (k === "crest" ? 1.2 : o.bank ? 0 : f * 0.58);
@@ -471,37 +616,112 @@ diffuseColor.rgb*=1.-.52*damp;`,
         this.ledge.scale.x = o.bank;
         this.ledge.scale.y = k === "crest" ? 3.7 : 1;
         this.ledge.position.set(g.position.x, height, g.position.z);
-        g.position.y = height - 0.04;
-        g.rotation.y = -o.bank * (1.42 - 0.32 * focus);
-        poseBear(g, t, focus, T.MathUtils.smoothstep(f, 0.42, 0.96));
+        const wade = T.MathUtils.smoothstep(14 - z, 0, 8.5),
+          lunge = f ** 1.5,
+          swat = Math.max(
+            1 - Math.abs(z - 26) / 1.6,
+            1 - Math.abs(z - 18.6) / 1.6,
+            0,
+          );
+        if (k === "bear") {
+          const reach = o.aim + o.bank * (1.7 - 1.45 * lunge);
+          g.position.set(
+            T.MathUtils.lerp(g.position.x, reach, wade),
+            T.MathUtils.lerp(height - 0.04, eye - 1.62 - 0.14 * lunge, wade),
+            T.MathUtils.lerp(-z - 0.4 * wade, -2.42, lunge) + o.past * 6,
+          );
+          g.position.y += 0.09 * Math.sin(t * 9) * wade * (1 - lunge);
+          g.rotation.y = -o.bank * (1.42 - 0.3 * swat) * (1 - wade * 0.88);
+          g.rotation.z = o.bank * 0.1 * lunge;
+        } else {
+          g.position.set(
+            T.MathUtils.lerp(
+              g.position.x,
+              o.aim + o.bank * (1.6 - 1.4 * lunge),
+              wade,
+            ),
+            T.MathUtils.lerp(height - 0.04 - 0.7 * wade, eye - 1.3, f ** 0.4),
+            T.MathUtils.lerp(-z + 1.2 - 1.5 * wade, -2.65, lunge) + o.past * 5,
+          );
+          g.position.x += o.bank * o.past * 11;
+          g.position.y -= o.past * 3;
+          g.rotation.y = -o.bank * (1.42 - 1.25 * wade);
+          g.rotation.x = 0.42 * wade - 0.3 * lunge;
+        }
+        poseBear(
+          g,
+          t,
+          Math.max(focus, wade, swat),
+          Math.max(T.MathUtils.smoothstep(f, 0.42, 0.96), swat * 0.9),
+        );
       } else if (k === "pike") {
-        const approach = T.MathUtils.smoothstep(z, 4, 14);
-        const side = o.d === 651 ? 1 : -1;
-        g.position.y = -1.74 - 0.65 * approach;
-        g.position.z = -z * 1.16 + 0.17 * f;
-        g.scale.setScalar(1.67);
-        g.rotation.y = side * (1.19 - 0.79 * f + 0.07 * Math.sin(t * 4));
-        g.rotation.z = 0.07 * Math.cos(t * 4);
-        g.position.x = o.aim - side * (1.23 * (1 - f) + 0.28 + 3.5 * approach);
+        const side = o.d === 651 ? 1 : -1,
+          bite = f ** 1.6;
+        g.scale.setScalar(2.1);
+        if (z > 13) {
+          const pass = (25 - z) / 10;
+          g.visible = pass > 0 && pass < 1.1;
+          g.position.set(
+            o.aim + side * (9 - 18 * pass),
+            -1.9 + 0.3 * Math.sin(pass * 5),
+            -7.6,
+          );
+          g.rotation.set(0, -side * 1.5, 0);
+        } else {
+          const lock = T.MathUtils.smoothstep(13.5 - z, 0, 8);
+          g.position.set(
+            o.aim + side * 2.4 * (1 - lock),
+            r.y - 0.42 * (1 - lock) - 0.24 + 0.2 * bite,
+            -2.25 - 9 * (1 - lock) - 2.5 * (1 - bite) + o.past * 7,
+          );
+          g.rotation.set(
+            -0.1 * (1 - bite),
+            -0.17 + side * 0.5 * (1 - lock) + 0.09 * Math.sin(t * 5),
+            0.16 * bite * side,
+          );
+        }
         if (g.userData.joint) g.userData.joint.value = t;
       } else if (k === "eagle") {
-        const approach = T.MathUtils.smoothstep(z, 4, 17);
-        const side = o.d === 224 ? -1 : 1;
-        g.position.x = o.aim + side * approach * 5.5;
-        g.position.y = 0.68 + z * 0.32 - f * 0.49;
-        g.position.z = -z - 0.42;
+        const lock = 1 - T.MathUtils.smoothstep(z, 7, 30),
+          close = T.MathUtils.smoothstep(z, 4.6, 11),
+          side = o.d === 224 ? -1 : 1,
+          bite = f ** 1.7;
         g.scale.setScalar(1.86);
-        g.rotation.z = side * (0.48 * approach + 0.105 * Math.sin(t * 3));
-        g.rotation.x = 0.42;
-        if (g.userData.joint) g.userData.joint.value = Math.sin(t * 7.3) * 0.43;
+        g.position.x = o.aim + side * (1 - lock) * 7;
+        g.position.y = eye + 0.6 + close * 2.6 + (1 - lock) * 5 - bite * 0.3;
+        g.position.z = -1.05 - Math.max(0, z - 5) * 1.25 - 3.4 * (1 - bite);
+        g.position.z += o.past * 7;
+        g.position.y += o.past * 1.4;
+        g.rotation.set(
+          0.16 + 0.1 * close,
+          -side * (1 - lock) * 0.5,
+          side * 0.5 * lock * (1 - lock) * 4 * 0.6,
+        );
+        beat(g, t * 9, 0.18 + 0.5 * (1 - close) * (1 - bite), {
+          fold: 0.35 * lock * close,
+          talon: 1 - close,
+          flare: 0.42 * (1 - close),
+          nod: 0.5 * bite,
+        });
         this.shadow.visible = true;
         this.shadow.position.set(g.position.x, 0.137, -z);
       } else if (k === "mortar" || k === "depth") {
-        g.position.y =
-          k === "depth"
-            ? Math.min(9, z - 6)
-            : Math.max(0, z * 1.42 - 2 - f * 2);
+        const drop = T.MathUtils.smoothstep(12 - z, 0, 7),
+          bite = f ** 1.5;
+        g.visible = z < 12;
+        const from = k === "depth" ? 9 : 19,
+          near = k === "depth" ? 2.1 : 1;
+        g.position.set(
+          o.aim + (1 - drop) * 3.5,
+          eye + 0.2 + (1 - bite) * 2.6 + (1 - drop) * from,
+          -near - (1 - bite) * 5.6 - (1 - drop) * 15 + o.past * 5,
+        );
         if (k === "depth") g.rotation.set(t * 1.3, t * 0.7, t * 0.9);
+        else {
+          g.scale.setScalar(1.7);
+          g.rotation.set(-0.72 - 0.4 * bite, 0, 0.42 * (1 - bite) + 0.1);
+        }
+        if (!g.visible) continue;
         this.ring.visible = true;
         this.ring.position.set(g.position.x, 0.14, -z);
         this.ring.scale.setScalar(1.4 + 0.52 * Math.sin(t * 7));
@@ -509,13 +729,42 @@ diffuseColor.rgb*=1.-.52*damp;`,
     }
     this.fall.visible = wall < 42;
     if (this.fall.visible) this.fall.position.set(0, 2.5, -wall);
-    if (r.dead) {
-      cam.rotateZ((0.5 - r.dead) * 1.6);
-      cam.position.z = -Math.min(1.1, (0.5 - r.dead) * 4);
+    if (hoist) this.lift(r, hoist);
+    else if (r.dead) {
+      const hauled = r.cause === "bear" || r.cause === "crest",
+        shake = Math.sin(seized * (hauled ? 21 : 15)) * (1 - seized * 0.4);
+      if (hauled || r.cause === "pike") {
+        cam.position.x += shake * 0.2;
+        cam.position.y += hauled ? seized * 0.9 : 0;
+        cam.rotateZ(shake * 0.34);
+        cam.rotateY(shake * 0.13);
+      } else {
+        cam.rotateZ((0.5 - r.dead) * 1.6);
+        cam.position.z = -Math.min(1.1, (0.5 - r.dead) * 4);
+      }
     }
     // WHY: the visibility test reads raw fish IDs, which grading would alter.
     const graded = !this.school.shoal.userData.ids.value;
     this.lens.render(this.renderer, this.scene, cam, r, graded);
+  }
+  private lift(r: Run, hoist: number) {
+    const climb = hoist * hoist * (2.2 - 1.2 * hoist),
+      swing = Math.sin(hoist * 7) * (1 - hoist * 0.5);
+    this.cam.position.y += climb * 19;
+    this.cam.position.z -= climb * 5;
+    this.cam.rotation.set(
+      0.16 - 0.62 * T.MathUtils.smoothstep(hoist, 0.05, 0.6),
+      0.22 * swing,
+      0.34 * swing,
+    );
+    const grip = this.attacks.find(
+      (o) => o.kind === "eagle" && Math.abs(o.d - r.d) < 6,
+    )?.g;
+    if (!grip) return;
+    this.cam.updateMatrixWorld();
+    grip.position.set(0, 1.02, -0.62).applyMatrix4(this.cam.matrixWorld);
+    grip.rotation.set(-0.25, 0.22 * swing + 0.3, 0.2 * swing);
+    beat(grip, hoist * 34, 1.05, { talon: 1, flare: 0.3 });
   }
   adapt(ms: number) {
     if (ms > 120) return;

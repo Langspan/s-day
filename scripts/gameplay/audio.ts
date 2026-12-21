@@ -36,6 +36,7 @@ export class AudioEngine {
   private lastBreath = 0;
   private lastWarning = 0;
   private concussion = 0;
+  dread = 0;
   private climax = false;
   private loaded = false;
   readonly ready: Promise<void>;
@@ -191,7 +192,7 @@ export class AudioEngine {
     this.wake = 0.7;
     this.reprise = 15;
     this.climax = false;
-    this.concussion = 0;
+    this.concussion = this.dread = 0;
     this.lastWarning = 0;
     if (this.loaded) this.opening();
   }
@@ -236,6 +237,16 @@ export class AudioEngine {
       duration,
       release: duration * 0.4,
       band: [3500, 400, 1.2],
+    });
+  }
+
+  distant(pan: number, range: number) {
+    this.play("cannon", 0.3 * (1 - range / 260), {
+      pan,
+      offset: 0.041,
+      delay: range / 240,
+      rate: jitter(0.55, 0.8),
+      cutoff: jitter(420, 900),
     });
   }
 
@@ -448,9 +459,10 @@ export class AudioEngine {
     this.concussion *= Math.exp(-dt * 3.5);
     const quiet =
       (r.dead ? 0.12 : danger ? 0.47 : deep ? 0.34 : 1) *
-      (1 - this.concussion * 0.89);
+      (1 - this.concussion * 0.89) *
+      (1 - this.dread * (danger ? 0 : 0.62));
     this.filter.frequency.setTargetAtTime(
-      r.dead ? 285 : deep ? 315 : danger ? 4600 : 15500,
+      r.dead ? 285 : deep ? 315 : danger ? 4600 : 15500 - 10500 * this.dread,
       now,
       0.042,
     );
