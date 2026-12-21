@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { Run, events, obstacles } from "../scripts/core/run.ts";
+for (let seed = 1; seed <= 5; seed++) {
+  let r = new Run(),
+    n = seed,
+    seen = new Set(),
+    deaths = 0;
+  for (let i = 0; i < 30000 && !r.finished; i++) {
+    n = (n * 16807) % 2147483647;
+    const q = r.q;
+    if (q && q.elapsed > 0.34 && (deaths > 0 || seed !== 1)) {
+      seen.add(q.kind);
+      r.press(q.key);
+    }
+    if (!r.dead && q && q.elapsed === 0) assert.equal(r.press("w"), false);
+    let dead = r.dead;
+    r.step(1 / 60, Math.sin(i / 80 + seed), (n % 3) - 1);
+    if (dead && !r.dead) {
+      deaths++;
+      assert.equal(r.d, r.checkpoint);
+    }
+    assert(Number.isFinite(r.y + r.x + r.d) && Math.abs(r.x) <= 8);
+  }
+  assert(r.finished);
+  assert.equal(seen.size, new Set(events.map((e) => e.kind)).size);
+  if (seed === 1) assert(deaths);
+}
+for (const o of obstacles) {
+  let r = new Run();
+  r.x = o.x;
+  r.d = o.d - 0.3;
+  r.step(1 / 60, 0, 0);
+  assert(r.dead || r.pin);
+}
+console.log("Five seeded traversals and obstacle checks passed");
+for (const direction of ["a", "d"]) {
+  const r = new Run();
+  let missed = false,
+    pins = 0;
+  for (let i = 0; i < 2600 && r.d < 152; i++) {
+    if (r.dead) missed = true;
+    if (r.q && missed && r.q.elapsed > 0.33)
+      r.press(r.q.key === "a" ? direction : r.q.key);
+    r.step(1 / 60, 0, 0);
+    if (r.pin) pins++;
+    assert(Math.hypot(r.x - 2, 135 - r.d) > 2.09);
+    assert(r.pin < 0.4);
+  }
+  assert(r.d >= 152);
+  console.log(
+    direction,
+    "no steering through rock approach",
+    pins,
+    "pinned ticks",
+  );
+}
