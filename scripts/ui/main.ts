@@ -16,24 +16,6 @@ const begin = el("#begin"),
   prompt = el("#prompt"),
   form = el("form");
 if (touch) begin.textContent = "Tap to Begin";
-function splash() {
-  for (let i = 0; i < 16; i++) {
-    const b = document.createElement("b"),
-      size = 2 + Math.random() ** 3 * 23;
-    b.style.cssText =
-      "top:" +
-      Math.random() * 90 +
-      "%;left:" +
-      Math.random() * 100 +
-      "%;width:" +
-      size +
-      "px;height:" +
-      size * 1.22 +
-      "px";
-    el("main").append(b);
-    b.onanimationend = () => b.remove();
-  }
-}
 function pause(value: boolean) {
   paused = value;
   document.body.classList.toggle("paused", paused);
@@ -51,16 +33,22 @@ function start() {
     pause(false);
     return;
   }
-  if (audio && r.finished < 4) return;
+  if (audio && r.finished < 9.5) return;
   audio ??= new AudioEngine();
   audio.ctx.resume();
   audio.master.gain.value = muted ? 0 : 0.66;
   begin.hidden = true;
   r = new Run();
+  world.school.reset();
+  world.flock.reset();
+  world.lens.clear();
   world.timer = 0.42;
+  world.blast.visible = false;
+  world.blast.age = 3;
+  world.target = 2.6;
   world.range = 11;
   el("h1").style.opacity = "0";
-  audio.sound(1700, 380, 0.58, 0.086);
+  audio.reset();
 }
 function press(k: string) {
   if (!audio || paused || r.finished) {
@@ -68,8 +56,8 @@ function press(k: string) {
     return;
   }
   if (r.press(k)) {
-    splash();
-    audio.sound(4100, 220, 1, 0.37, "noise");
+    world.lens.splash(0.55);
+    audio.evade(k);
     prompt.hidden = true;
   }
 }
@@ -129,7 +117,11 @@ onpointerdown = (e) => {
     return;
   }
   if (r.q) {
-    press(r.q.key === "a" && e.clientX > innerWidth / 2 ? "d" : r.q.key);
+    press(
+      r.q.kind !== "bear" && r.q.key === "a" && e.clientX > innerWidth / 2
+        ? "d"
+        : r.q.key,
+    );
     return;
   }
   drag = [e.clientX, e.clientY];
@@ -171,39 +163,42 @@ function step(dt: number) {
       clamp(u + Number(keys.has("w")) - Number(keys.has("s"))),
     );
     if (!dead && r.dead) {
-      audio.blast();
-      splash();
+      audio.hit(r.cause);
+      world.lens.splash(0.7);
+      world.lens.impact(1);
       world.school.burst(r.x, 2, 1.2);
+      world.blast.fire(r.x, 2, 1.1);
     }
     if (dead && r.dead) {
       world.school.update(r, dt, 1);
+      world.blast.step(dt, 0);
       r.phase += dt * 19;
     }
     if (dead && !r.dead) {
+      audio.rewind(r.submerged);
+      for (const attack of world.attacks)
+        if (attack.d > r.d) attack.warn = false;
       for (const p of world.school.drops) p.life = 0;
       for (const b of world.school.bodies) {
         b.air = 0;
-        b.z = 2 + Math.random() * 17;
+        b.x = clamp(b.x, r.width);
       }
       world.school.update(r, 0, 0);
-      el("main").replaceChildren();
+      world.lens.clear();
+      world.flock.reset();
+      for (const b of world.school.bodies) b.held = 0;
+      world.blast.age = 3;
+      world.blast.visible = false;
       world.timer = 1.3;
       world.range = 20;
     }
-    audio.update(
-      dt,
-      r.submerged || !!r.dead,
-      !!r.q,
-      !!r.finished,
-      r.d > 800 || u > 0 || keys.has("w"),
-    );
+    audio.update(dt, r, r.d > 800 || u > 0 || keys.has("w"));
   }
   const delta = r.clock - t;
   if (delta > 0) world.advance(r, delta, Math.max(0, r.d - old) / delta, audio);
 }
 function draw() {
   world.draw(r, !audio);
-  el("section").style.opacity = r.submerged ? "1" : "0";
   const death = el("article");
   death.style.opacity = r.dead
     ? String(Math.min(0.76, (0.51 - r.dead) * 7))
@@ -214,22 +209,26 @@ function draw() {
     ? "#100807"
     : "#afced8";
   death.style.backgroundBlendMode = "multiply";
-  el("h1").style.opacity = r.finished > 3 ? "1" : "0";
+  el("h1").style.opacity = r.finished > 9 ? "1" : "0";
   prompt.hidden = !r.q || paused;
   if (r.q) {
     const k = r.q.key;
     el("span").textContent =
-      k === "a"
+      r.q.kind === "bear"
         ? touch
-          ? "Tap left or right to bank"
-          : "A　 Bank aside　 D"
-        : k === "s"
+          ? "Tap to bank " + (k === "a" ? "left" : "right")
+          : k.toUpperCase() + "　 Bank " + (k === "a" ? "left" : "right")
+        : k === "a"
           ? touch
-            ? "Tap to dive"
-            : "S　 Dive"
-          : touch
-            ? "Tap to breach"
-            : "SPACE　 Breach";
+            ? "Tap left or right to bank"
+            : "A　 Bank aside　 D"
+          : k === "s"
+            ? touch
+              ? "Tap to dive"
+              : "S　 Dive"
+            : touch
+              ? "Tap to breach"
+              : "SPACE　 Breach";
     prompt.style.setProperty(
       "--left",
       Math.max(0, 1 - r.q.fraction) * 100 + "%",
@@ -239,6 +238,7 @@ function draw() {
 let last = performance.now(),
   acc = 0;
 function loop(now: number) {
+  if (audio && !paused) world.adapt(now - last);
   acc += Math.min(0.55, (now - last) * 0.001);
   last = now;
   while (acc >= 1 / 60) {

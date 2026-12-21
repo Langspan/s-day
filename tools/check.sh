@@ -10,4 +10,5 @@ node tests/run.mjs
 node tools/build.mjs
 node tests/browser.mjs
 node tests/realtime.mjs
+node tests/audio.mjs
 echo "ALL CHECKS PASSED"

@@ -54,3 +54,40 @@ for (const direction of ["a", "d"]) {
     "pinned ticks",
   );
 }
+for (const kind of ["mine", "rock", "log"]) {
+  const o = obstacles.find((v) => v.kind === kind);
+  const r = new Run();
+  r.d = o.d - 2.7;
+  r.index = events.findIndex((e) => e.d > o.d);
+  r.x = o.x;
+  r.step(1 / 60, 0, 0);
+  if (kind !== "mine") {
+    assert(!r.dead && r.pin);
+    for (let i = 0; i < 21; i++) r.step(1 / 60, 0, 0);
+    assert(!r.dead);
+    r.step(1 / 60, 0, 0);
+  }
+  assert.equal(r.dead, 0.5);
+  assert.equal(r.checkpoint, o.d - 13);
+  while (r.dead) r.step(1 / 60, 0, 0);
+  assert.equal(r.d, o.d - 13);
+  assert(Math.abs(r.x - o.x) > 2.12);
+}
+for (const [i, e] of events.entries()) {
+  const r = new Run();
+  r.d = e.d - 5;
+  r.index = i;
+  r.step(1 / 60, 0, 0);
+  assert.equal(r.checkpoint, Math.max(e.d - 15, (events[i - 1]?.d ?? 0) + 1));
+  if (e.kind === "bear") {
+    const outside = new Run();
+    outside.index = i;
+    outside.d = e.d - 5;
+    outside.x = -e.bank * 3;
+    outside.step(1 / 60, 0, 0);
+    assert(!outside.q && outside.index === i + 1);
+    assert(!r.press(e.bank < 0 ? "a" : "d"));
+    assert(r.press(e.bank < 0 ? "d" : "a"));
+  }
+}
+console.log("Impact delays, checkpoints and bank escapes passed");

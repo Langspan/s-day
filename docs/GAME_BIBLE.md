@@ -11,6 +11,11 @@ and cinematic. Nothing on screen ever winks at the joke. The comedy comes only
 from treating nature as a battlefield with total seriousness. No blood, no gore,
 no named people or real units. Deaths are abrupt and obscured, never lingered on.
 
+Make this short cinematic journey as compelling to watch as it is to play.
+Aim for breathtaking realism throughout, from the river mist to a salmon’s scales.
+Build suspense with quiet stretches and glimpses of danger, then surprise the
+viewer with where and when the next strike comes.
+
 ## Core fantasy
 
 You are one salmon in a huge school, storming upstream through an artillery
@@ -167,6 +172,13 @@ Web Audio synthesis only, so the game needs no network. The audio sells the joke
 - Salmon keep real scale, hooked snouts, fins, forked tails, dark backs and
   saturated red flanks.
 - Predators read first as silhouettes and shadows, then fill the frame.
+- Eagles circle over the surface swim and carry off other salmon. The player should
+  see squadmates taken before facing an eagle.
+- Hazards are river things that echo war props: root wads for mines, branch tangles
+  for wire, falling boulders for depth charges. The mortar shell is the one literal prop.
+- The camera is a wet lens in the river. Surfacing drains water off it, near blasts
+  shake and blur it, and only the nearest water falls out of focus.
+- The banks and river texture pass at true swimming speed.
 - Warm, golden light is saved for the ending.
 - Keep the camera inside the school.
 

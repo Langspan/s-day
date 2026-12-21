@@ -10,7 +10,14 @@ try {
   await p.goto(pathToFileURL("S-DAY.html").href + "#test");
   await p.locator("#begin").click();
   await p.evaluate(() => {
+    const { audio } = window.probe();
+    const warn = audio.warn.bind(audio);
+    audio.warn = (kind, bank, d) => {
+      window.stats.warnings.push(d);
+      warn(kind, bank, d);
+    };
     window.stats = {
+      warnings: [],
       frames: 0,
       start: performance.now(),
       min: Infinity,
@@ -45,6 +52,10 @@ try {
       (window.stats.frames * 1000) / (performance.now() - window.stats.start),
   }));
   console.log("Real-time smoke", stats);
+  assert.deepEqual(
+    stats.warnings.filter((d) => d <= 112),
+    [46, 46, 112],
+  );
   assert(
     stats.min > 1.9 && stats.pin < 0.41 && stats.cut >= 350 && stats.cut < 700,
   );

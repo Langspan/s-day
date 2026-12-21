@@ -1,3 +1,4 @@
+export const finishDistance = 1000;
 export const tune = {
   speed: 7.2,
   response: 12,
@@ -29,11 +30,22 @@ export const events = [
   return {
     d: +d,
     kind,
-    key: ["falls", "crest", "wire"].includes(kind)
-      ? " "
-      : ["eagle", "depth"].includes(kind)
-        ? "s"
-        : "a",
+    bank:
+      kind === "bear" || kind === "crest"
+        ? +d === 286 || +d === 504
+          ? -1
+          : 1
+        : 0,
+    key:
+      kind === "bear"
+        ? +d === 388
+          ? "a"
+          : "d"
+        : ["falls", "crest", "wire"].includes(kind)
+          ? " "
+          : ["eagle", "depth"].includes(kind)
+            ? "s"
+            : "a",
   };
 });
 export const obstacles = Array.from({ length: 37 }, (_, i) => ({
@@ -100,7 +112,11 @@ export class Run extends FirstPersonSalmonController {
   }
   press(key: string) {
     const q = this.q;
-    if (!q || !(key === q.key || (q.key === "a" && key === "d"))) return false;
+    if (
+      !q ||
+      !(key === q.key || (q.kind !== "bear" && q.key === "a" && key === "d"))
+    )
+      return false;
     if (q.fraction > 0.48 && q.fraction < 0.78) {
       this.perfect++;
       this.surge = 0.7;
@@ -139,17 +155,24 @@ export class Run extends FirstPersonSalmonController {
     }
     if (this.finished) {
       this.finished += dt;
-      this.y += (0.32 + Math.sin(this.clock) * 0.045 - this.y) * dt * 0.75;
+      const surface = Math.min(1, Math.max(0, (this.finished - 6.3) / 2.1));
+      this.y =
+        -0.42 +
+        0.79 * surface * surface * (3 - 2 * surface) +
+        0.028 * Math.sin(this.clock);
       this.clock += dt;
       return;
     }
     const e = this.next;
     if (e && !this.q && e.d - this.d <= 5) {
-      this.q = new QTESystem(e);
-      this.checkpoint = Math.max(
-        e.d - 15,
-        (events[this.index - 1]?.d ?? 0) + 1,
-      );
+      if (e.kind === "bear" && this.x * e.bank < -1.5) this.index++;
+      else {
+        this.q = new QTESystem(e);
+        this.checkpoint = Math.max(
+          e.d - 15,
+          (events[this.index - 1]?.d ?? 0) + 1,
+        );
+      }
     }
     if (this.q) {
       this.q.elapsed += dt;
@@ -216,9 +239,10 @@ export class Run extends FirstPersonSalmonController {
       this.d +=
         dt * (tune.speed + (this.q ? 0 : u * 1.4 + Number(this.surge > 0) * 3));
     }
-    if (this.d >= 1000) {
+    if (this.d >= finishDistance) {
       this.finished = 0.001;
-      this.y = -0.65;
+      this.y = -0.42;
+      this.d = finishDistance;
     }
   }
 }
